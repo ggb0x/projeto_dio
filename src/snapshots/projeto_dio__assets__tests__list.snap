@@ -1,0 +1,11 @@
+---
+source: src/assets.rs
+expression: assets
+---
+[
+  {
+    "asset_id": 1,
+    "name": "Bitcoin",
+    "value": "10"
+  }
+]
