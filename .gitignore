@@ -2,3 +2,4 @@
 .env
 .sqlx
 .cargo
+.playwright-mcp
