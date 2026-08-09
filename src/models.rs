@@ -7,6 +7,15 @@ pub struct Asset {
     pub value: BigDecimal,
 }
 
+#[derive(Debug, sqlx::FromRow, serde::Serialize)]
+pub struct UserAsset {
+    pub asset_id: i32,
+    pub name: String,
+    pub value: BigDecimal,
+    pub quantity: BigDecimal,
+    pub purchase_price: BigDecimal,
+}
+
 #[derive(serde::Deserialize)]
 pub struct AssetPayload {
     pub name: String,

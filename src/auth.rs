@@ -1,13 +1,19 @@
 use crate::erros::AppError;
 use crate::models::UserPayload;
 use crate::{app::AppState, repository::Repository};
+use std::convert::Infallible;
+
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect};
 use axum::routing::post;
 use axum::{Json, Router, extract::FromRequestParts};
 use axum_extra::extract::CookieJar;
 use axum_extra::extract::cookie::{Cookie, SameSite};
-use jwt_simple::prelude::*;
+use jwt_simple::prelude::{HS256Key, Claims, Duration as JwtDuration};
+use jwt_simple::algorithms::MACLike;
 use password_auth::{self, VerifyError};
+use serde::{Deserialize, Serialize};
+use time::{Duration, OffsetDateTime};
 
 //-----------------------------------------------------------------------------------------------------
 
@@ -21,6 +27,16 @@ pub struct UnauthenticatedUser {
 pub struct AuthenticatedUser {
     username: String,
     user_id: i32,
+}
+
+impl AuthenticatedUser {
+    pub fn id(&self) -> i32 {
+        self.user_id
+    }
+
+    pub fn username(&self) -> &str {
+        &self.username
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -87,7 +103,7 @@ impl AuthenticatedUser {
     pub fn auth_token(&self) -> Result<String, AppError> {
         let key = HS256Key::from_bytes(SECRET_KEY);
         let custom_claims = UserClaims::from(self.clone());
-        let claims = Claims::with_custom_claims(custom_claims, Duration::from_mins(10));
+        let claims = Claims::with_custom_claims(custom_claims, JwtDuration::from_mins(10));
         key.authenticate(claims)
             .map_err(|_| AppError::InternalServerError)
     }
@@ -117,6 +133,19 @@ impl FromRequestParts<AppState> for AuthenticatedUser {
             Some(cookie) => Self::from_auth_token(cookie.value()),
             None => Err(AppError::MissingAuthorization),
         }
+    }
+}
+
+impl FromRequestParts<AppState> for Option<AuthenticatedUser> {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(AuthenticatedUser::from_request_parts(parts, state)
+            .await
+            .ok())
     }
 }
 
@@ -154,8 +183,14 @@ pub async fn login(
     Ok((jar.add(cookie), Json(authenticated)))
 }
 
-pub async fn logout(jar: CookieJar) -> (StatusCode, CookieJar) {
-    (StatusCode::NO_CONTENT, jar.remove("token"))
+pub async fn logout(jar: CookieJar) -> (CookieJar, Redirect) {
+    let cookie = Cookie::build(("token", ""))
+        .path("/")
+        .http_only(true)
+        .max_age(Duration::seconds(0))
+        .expires(time::OffsetDateTime::UNIX_EPOCH)
+        .build();
+    (jar.remove(cookie), Redirect::to("/login"))
 }
 
 pub fn routes() -> Router<AppState> {

@@ -24,11 +24,12 @@ API em **Rust (axum 0.8 + sqlx 0.9 + PostgreSQL)**, edição 2024, que expõe CR
 
 - `src/main.rs` — bootstrap: tracing, `AppState::connect`, `sqlx::migrate!`, router com `/` (hello) + `routes()`; listener em 127.0.0.1:3000; bloco de decisões de design (linhas 15-22)
 - `src/app.rs` — `AppState { db: PgPool }` + `connect()`
-- `src/repository.rs` — `Repository { db }` com CRUD + extractor `FromRequestParts<AppState>`; `From<PgPool>` em `#[cfg(test)]`
+- `src/repository.rs` — `Repository { db }` com CRUD + carteira (`list_user_assets`/`buy_user_asset`/`sell_user_asset`) + extractor `FromRequestParts<AppState>`; `From<PgPool>` em `#[cfg(test)]`
 - `src/assets.rs` — handlers CRUD (privados) + `routes()` público; testes de handler com insta
-- `src/auth.rs` — extractor `AuthenticatedUser` (JWT HS256 via cookie `token`, `CookieJar::from_headers`); handlers `register`/`login`/`logout` + `routes()`; `Admin` removido
-- `src/erros.rs` — `AppError` (Database, Migration, NotFound, MissingAuthorization, InternalServerError, UserDoesNotExist → 404, UserAlreadyExists → 409, InvalidCredentials → 401)
-- `src/models.rs` — `Asset` (Serialize, FromRow) + `AssetPayload` (Deserialize), `UserPayload`, `UserRecord`
+- `src/auth.rs` — extractor `AuthenticatedUser` (JWT HS256 via cookie `token`, `CookieJar::from_headers`, expõe `id()`); handlers `register`/`login`/`logout` + `routes()`; `Admin` removido
+- `src/erros.rs` — `AppError` (Database, Migration, NotFound, MissingAuthorization, InternalServerError, UserDoesNotExist → 404, UserAlreadyExists → 409, InvalidCredentials → 401, Conflict → 409; `From<sqlx::Error>` mapeia FK violation → `Conflict`)
+- `src/models.rs` — `Asset` (Serialize, FromRow) + `AssetPayload` (Deserialize), `UserPayload`, `UserRecord`, `UserAsset` (Serialize, FromRow: asset_id, name, value, quantity, purchase_price)
+- `src/frontend.rs` — páginas askama: `/login`, `/register`, `/` dashboard (protegido, PRG), `/hello_world`; `POST /portfolio/buy` e `POST/DELETE /carteira/{asset_id}` (vender) requiring `AuthenticatedUser`
 
 ### Decisões de design (comentários em main.rs:15-22)
 
@@ -73,6 +74,7 @@ API em **Rust (axum 0.8 + sqlx 0.9 + PostgreSQL)**, edição 2024, que expõe CR
 
 ## 3. INSTRUÇÕES PARA SESSÃO NOVA
 
+0. **Distinguir SEMPRE ambiente Windows vs WSL a cada passo**: o bash nativo do opencode é WSL (`/mnt/c/...`); muitas ferramentas do usuário estão no Windows. Decidir explicitamente onde cada comando roda — ex.: `cargo`/`cargo-insta` são do Windows (`cargo.exe`, PowerShell), Docker/Postgres via relay WSL2, arquivos no WSL via `/mnt/c/`.
 1. Antes de trabalhar, conferir: postgres rodando (`docker ps | grep invest-postgres`), `.env` presente
 2. Usar MCP `filesystem` com paths **dentro de `/mnt/c/projetos/projeto_dio`** (root atual do workspace); para outras áreas, usar tools nativas read/glob/grep ou reabrir o opencode no diretório
 3. Não rodar `opencode` de diretório diferente do da sessão que se quer continuar (evita duplicação de MCPs)
@@ -88,5 +90,7 @@ API em **Rust (axum 0.8 + sqlx 0.9 + PostgreSQL)**, edição 2024, que expõe CR
 - 2026-08-09: Diagnóstico da latência de testes: identificada tentativa de resolução IPv6 (`[::1]:5432`) no driver Postgres quando `DATABASE_URL` usa `localhost`, gerando lag massivo no relay do Docker WSL2. A alteração para `127.0.0.1` reduziu o tempo total da suíte de testes de **127.09s** para **0.32s** (3 testes passando).
 - 2026-08-09: Decisão (2) implementada em erros.rs (`Unauthorized` → 403; `MissingAuthorization` → 401) — auth.rs e testes intactos (assert por variante, não por status). Validado via curl/xh: 405 POST /assets/1, 401 sem header, 403 header errado, 200 header certo. `.env` trocado para `127.0.0.1`; comentário de decisões do main.rs (linhas 15-22) e AGENTS.md/CONTEXT.md atualizados; `cargo-insta` instalado (cargo do Windows, `cargo.exe`); `.sqlx/` decidido versionado (clone fresco compila offline).
 - 2026-08-09: JWT auth completo: `Admin` removido (header `Authorization`), `AuthenticatedUser` (JWT HS256 no cookie `token`, `CookieJar::from_headers`) nos 4 handlers de /assets; handlers `register`/`login`/`logout` + rotas em `routes()`; variantes `UserDoesNotExist`/`UserAlreadyExists`/`InvalidCredentials` em erros.rs; migration rename `password` → `password_hash`. Testes: `test_auth_handlers` (register ok/dup, login ok/errada/inexistente) e `test_extractor_authenticated_user` (sem/inválido/válido cookie, pool lazy sem DB) — suíte 5 testes ok. `.sqlx/` e `.cargo/Config.toml` removidos do git (gitignore): clone fresco exige Postgres up para build (offline só com `cargo sqlx prepare` local). AGENTS.md/CONTEXT.md/main.rs atualizados.
+- 2026-08-09: Regra registrada (memória + CONTEXT.md): distinguir SEMPRE ambiente Windows vs WSL a cada passo — bash nativo é WSL, cargo/cargo-insta/Docker rodam via Windows/relay.
+- 2026-08-09 (Aula 7/8 — carteira): `UserAsset` em models.rs (+`purchase_price`); `Repository::{list_user_assets (JOIN), buy_user_asset (UPSERT ON CONFLICT), sell_user_asset (DELETE)}`; dashboard via askama (`templates/dashboard.html`) em `/` (protegido, lucro/prejuízo calculado no handler); `/hello_world` público; `POST /portfolio/buy` e `POST /carteira/{asset_id}` (vender, + DELETE) PRG; `AuthenticatedUser::id()` exposta. Suíte: 11 testes OK em ~1.78s. `validate_flow.ps1` estendido (hello_world/buy/sell/401). Decisão (3) FK já implementada (`user_assets` RESTRICT → `AppError::Conflict` 409).
 - [próximo trabalho aqui]
 

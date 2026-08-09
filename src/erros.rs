@@ -7,11 +7,11 @@ pub enum AppError {
     Migration(sqlx::migrate::MigrateError),
     NotFound,
     MissingAuthorization,
-    #[allow(dead_code)] // TODO: usar em handlers futuros (ex.: fallback genérico)
     InternalServerError,
     UserDoesNotExist,
     UserAlreadyExists,
     InvalidCredentials,
+    Conflict,
 }
 
 impl IntoResponse for AppError {
@@ -41,18 +41,32 @@ impl IntoResponse for AppError {
             AppError::InvalidCredentials => {
                 (StatusCode::UNAUTHORIZED, "Credenciais inválidas").into_response()
             }
+            AppError::Conflict => (StatusCode::CONFLICT, "Recurso em uso").into_response(),
         }
     }
 }
 
 impl From<sqlx::Error> for AppError {
     fn from(value: sqlx::Error) -> Self {
-        AppError::Database(value)
+        if value
+            .as_database_error()
+            .is_some_and(|err| err.is_foreign_key_violation())
+        {
+            AppError::Conflict
+        } else {
+            AppError::Database(value)
+        }
     }
 }
 
 impl From<sqlx::migrate::MigrateError> for AppError {
     fn from(value: sqlx::migrate::MigrateError) -> Self {
         AppError::Migration(value)
+    }
+}
+
+impl From<askama::Error> for AppError {
+    fn from(_value: askama::Error) -> Self {
+        AppError::InternalServerError
     }
 }

@@ -165,6 +165,40 @@ mod tests {
         .expect("deleta");
         assert_eq!(status, StatusCode::NO_CONTENT);
 
+        // delete referenciado em user_assets → Conflict (FK)
+        let dono = Repository::from(db.clone())
+            .create_user("dono", "hash")
+            .await
+            .expect("cria user");
+        let (_, Json(ouro)) = create_asset(
+            AuthenticatedUser::new(1, "tester".into()),
+            Repository::from(db.clone()),
+            Json(payload("Ouro", 100)),
+        )
+        .await
+        .expect("cria");
+
+        sqlx::query!(
+            "INSERT INTO user_assets (asset_id, user_id, quantity, purchase_price, purchase_date)
+             VALUES ($1, $2, $3, $4, CURRENT_DATE)",
+            ouro.asset_id,
+            dono.user_id,
+            BigDecimal::from(1),
+            BigDecimal::from(100),
+        )
+        .execute(&db)
+        .await
+        .expect("seed user_assets");
+
+        let err = delete_asset(
+            AuthenticatedUser::new(1, "tester".into()),
+            Repository::from(db.clone()),
+            Path(ouro.asset_id),
+        )
+        .await
+        .expect_err("deve falhar por FK");
+        assert!(matches!(err, AppError::Conflict));
+
         // delete inexistente → 404
         let err = delete_asset(
             AuthenticatedUser::new(1, "tester".into()),
