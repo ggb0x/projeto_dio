@@ -6,10 +6,12 @@ pub enum AppError {
     Database(sqlx::Error),
     Migration(sqlx::migrate::MigrateError),
     NotFound,
-    Unauthorized,
     MissingAuthorization,
     #[allow(dead_code)] // TODO: usar em handlers futuros (ex.: fallback genérico)
     InternalServerError,
+    UserDoesNotExist,
+    UserAlreadyExists,
+    InvalidCredentials,
 }
 
 impl IntoResponse for AppError {
@@ -22,7 +24,6 @@ impl IntoResponse for AppError {
                 (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
             }
             AppError::NotFound => (StatusCode::NOT_FOUND, "Recurso não encontrado").into_response(),
-            AppError::Unauthorized => (StatusCode::FORBIDDEN, "Não autorizado").into_response(),
             AppError::MissingAuthorization => {
                 (StatusCode::UNAUTHORIZED, "Header de autorização ausente").into_response()
             }
@@ -31,6 +32,15 @@ impl IntoResponse for AppError {
                 "Erro interno do servidor",
             )
                 .into_response(),
+            AppError::UserDoesNotExist => {
+                (StatusCode::NOT_FOUND, "Usuário não encontrado").into_response()
+            }
+            AppError::UserAlreadyExists => {
+                (StatusCode::CONFLICT, "Usuário já existe").into_response()
+            }
+            AppError::InvalidCredentials => {
+                (StatusCode::UNAUTHORIZED, "Credenciais inválidas").into_response()
+            }
         }
     }
 }

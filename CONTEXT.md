@@ -18,7 +18,7 @@ API em **Rust (axum 0.8 + sqlx 0.9 + PostgreSQL)**, edição 2024, que expõe CR
 - **Envs**: `.env` com `DATABASE_URL` (carregado via dotenvy)
 - **Migrações**: `migrations/20260805223014_init.{up,down}.sql` — cria `assets`, `users`, `user_assets` (FK RESTRICT, PK composta)
 - **Rotas**: `GET/POST /assets`, `GET/PUT/DELETE /assets/{id}` — servidor em `127.0.0.1:3000`
-- **Estado git**: commit inicial feito — `feat: CRUD estável de assets com camada Admin e testes (sqlx::test + insta)` (src/, migrations/, Cargo.*, .cargo/, .sqlx/, snapshots, docker.ps1, AGENTS.md, CONTEXT.md; `.env` fora por gitignore)
+- **Estado git**: commit inicial feito — `feat: CRUD estável de assets com camada Admin e testes (sqlx::test + insta)`; **em trabalho**: JWT auth (cookie `token`), `.sqlx/` e `.cargo/Config.toml` removidos do git (`.sqlx`, `.cargo` no gitignore)
 
 ### Código atual
 
@@ -26,16 +26,16 @@ API em **Rust (axum 0.8 + sqlx 0.9 + PostgreSQL)**, edição 2024, que expõe CR
 - `src/app.rs` — `AppState { db: PgPool }` + `connect()`
 - `src/repository.rs` — `Repository { db }` com CRUD + extractor `FromRequestParts<AppState>`; `From<PgPool>` em `#[cfg(test)]`
 - `src/assets.rs` — handlers CRUD (privados) + `routes()` público; testes de handler com insta
-- `src/auth.rs` — extractor `Admin` com const `ADMIN_SECRET_KEY`; `#[derive(Debug)]`
-- `src/erros.rs` — `AppError` (Database, Migration, NotFound, Unauthorized, MissingAuthorization, InternalServerError com `#[allow(dead_code)]`); `Unauthorized` → 403, `MissingAuthorization` → 401
-- `src/models.rs` — `Asset` (Serialize, FromRow) + `AssetPayload` (Deserialize)
+- `src/auth.rs` — extractor `AuthenticatedUser` (JWT HS256 via cookie `token`, `CookieJar::from_headers`); handlers `register`/`login`/`logout` + `routes()`; `Admin` removido
+- `src/erros.rs` — `AppError` (Database, Migration, NotFound, MissingAuthorization, InternalServerError, UserDoesNotExist → 404, UserAlreadyExists → 409, InvalidCredentials → 401)
+- `src/models.rs` — `Asset` (Serialize, FromRow) + `AssetPayload` (Deserialize), `UserPayload`, `UserRecord`
 
 ### Decisões de design (comentários em main.rs:15-22)
 
 1. **resolvida** — `AssetPayload` para payload de escrita (distinto de `Asset`)
-2. **resolvida** — header `Authorization`: ausente → 401 (`MissingAuthorization`), errado → 403 (`Unauthorized`)
+2. **resolvida** — cookie `token` (JWT HS256): ausente → 401 (`MissingAuthorization`), inválido → 401 (`InvalidCredentials`)
 3. **pendente** — FK violation no delete de asset referenciado em `user_assets`: variante `Conflict` (409) ou 500? (hoje: cai em `Database` → 500)
-4. **mantido** — `Admin`: extractor simples com const — trocar por JWT/session depois
+4. **resolvida** — `Admin` (header `Authorization` + const) removido; hoje `AuthenticatedUser`: extractor do JWT no cookie `token` (auth.rs)
 5. **resolvida** — DELETE retorna 204 `NO_CONTENT`
 
 ---
@@ -87,5 +87,6 @@ API em **Rust (axum 0.8 + sqlx 0.9 + PostgreSQL)**, edição 2024, que expõe CR
 - 2026-08-09: testes agrupados (12 → 3 `#[sqlx::test]`): `test_crud_assets`, `test_handlers_assets`, `test_extractor_admin`. Snapshots regenerados com nomes novos. `InternalServerError` com `#[allow(dead_code)]`. Decisões (4) Admin e (5) DELETE 204 registradas em main.rs. AGENTS.md reescrito com arquitetura completa.
 - 2026-08-09: Diagnóstico da latência de testes: identificada tentativa de resolução IPv6 (`[::1]:5432`) no driver Postgres quando `DATABASE_URL` usa `localhost`, gerando lag massivo no relay do Docker WSL2. A alteração para `127.0.0.1` reduziu o tempo total da suíte de testes de **127.09s** para **0.32s** (3 testes passando).
 - 2026-08-09: Decisão (2) implementada em erros.rs (`Unauthorized` → 403; `MissingAuthorization` → 401) — auth.rs e testes intactos (assert por variante, não por status). Validado via curl/xh: 405 POST /assets/1, 401 sem header, 403 header errado, 200 header certo. `.env` trocado para `127.0.0.1`; comentário de decisões do main.rs (linhas 15-22) e AGENTS.md/CONTEXT.md atualizados; `cargo-insta` instalado (cargo do Windows, `cargo.exe`); `.sqlx/` decidido versionado (clone fresco compila offline).
+- 2026-08-09: JWT auth completo: `Admin` removido (header `Authorization`), `AuthenticatedUser` (JWT HS256 no cookie `token`, `CookieJar::from_headers`) nos 4 handlers de /assets; handlers `register`/`login`/`logout` + rotas em `routes()`; variantes `UserDoesNotExist`/`UserAlreadyExists`/`InvalidCredentials` em erros.rs; migration rename `password` → `password_hash`. Testes: `test_auth_handlers` (register ok/dup, login ok/errada/inexistente) e `test_extractor_authenticated_user` (sem/inválido/válido cookie, pool lazy sem DB) — suíte 5 testes ok. `.sqlx/` e `.cargo/Config.toml` removidos do git (gitignore): clone fresco exige Postgres up para build (offline só com `cargo sqlx prepare` local). AGENTS.md/CONTEXT.md/main.rs atualizados.
 - [próximo trabalho aqui]
 

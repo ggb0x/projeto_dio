@@ -5,7 +5,7 @@ use sqlx::postgres::PgPool;
 
 use crate::{
     app::AppState,
-    models::{Asset, AssetPayload},
+    models::{Asset, AssetPayload, UserRecord},
 };
 
 pub struct Repository {
@@ -67,6 +67,48 @@ impl Repository {
 
         Ok(result.rows_affected() > 0)
     }
+
+    //--------------------------------------------------------------------------------------------
+
+    pub async fn create_user(
+        &self,
+        username: &str,
+        password_hash: &str,
+    ) -> Result<UserRecord, sqlx::Error> {
+        let user = sqlx::query_as!(
+            UserRecord,
+            "INSERT INTO users (username, password_hash) VALUES ($1, $2) RETURNING username, user_id, password_hash",
+            username,
+            password_hash
+        )
+        .fetch_one(&self.db)
+        .await?;
+
+        Ok(user)
+    }
+
+    pub async fn find_user_by_username(
+        &self,
+        username: &str,
+    ) -> Result<Option<UserRecord>, sqlx::Error> {
+        let user = sqlx::query_as!(
+            UserRecord,
+            "SELECT * FROM users WHERE username = $1",
+            username
+        )
+        .fetch_optional(&self.db)
+        .await?;
+
+        Ok(user)
+    }
+
+    /* pub async fn find_user(&self, id: i32) -> Result<Option<UserRecord>, sqlx::Error> {
+        let user = sqlx::query_as!(UserRecord, "SELECT * FROM users WHERE user_id = $1", id)
+            .fetch_optional(&self.db)
+            .await?;
+
+        Ok(user)
+    } */
 }
 
 impl FromRequestParts<AppState> for Repository {

@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::auth::Admin;
+use crate::auth::AuthenticatedUser;
 use crate::erros::AppError;
 use crate::models::{Asset, AssetPayload};
 use crate::repository::Repository;
@@ -15,14 +15,14 @@ pub fn routes() -> Router<AppState> {
         )
 }
 
-async fn list_assets(repo: Repository) -> Result<Json<Vec<Asset>>, AppError> {
+async fn list_assets(_: AuthenticatedUser, repo: Repository) -> Result<Json<Vec<Asset>>, AppError> {
     let assets = repo.list_assets().await?;
     info!("Listando todos os ativos");
     Ok(Json(assets))
 }
 
 async fn create_asset(
-    _: Admin,
+    _: AuthenticatedUser,
     repo: Repository,
     Json(payload): Json<AssetPayload>,
 ) -> Result<(StatusCode, Json<Asset>), AppError> {
@@ -31,7 +31,11 @@ async fn create_asset(
     Ok((StatusCode::CREATED, Json(asset)))
 }
 
-async fn find_asset(repo: Repository, Path(id): Path<i32>) -> Result<Json<Asset>, AppError> {
+async fn find_asset(
+    _: AuthenticatedUser,
+    repo: Repository,
+    Path(id): Path<i32>,
+) -> Result<Json<Asset>, AppError> {
     let asset = repo.find_asset(id).await?;
     info!("Buscando ativo");
     match asset {
@@ -47,7 +51,7 @@ async fn find_asset(repo: Repository, Path(id): Path<i32>) -> Result<Json<Asset>
 }
 
 async fn update_asset(
-    _: Admin,
+    _: AuthenticatedUser,
     repo: Repository,
     Path(id): Path<i32>,
     Json(payload): Json<AssetPayload>,
@@ -66,7 +70,7 @@ async fn update_asset(
 }
 
 async fn delete_asset(
-    _: Admin,
+    _: AuthenticatedUser,
     repo: Repository,
     Path(id): Path<i32>,
 ) -> Result<StatusCode, AppError> {
@@ -100,7 +104,7 @@ mod tests {
     async fn test_handlers_assets(db: PgPool) {
         // create → 201 + snapshot
         let (status, Json(asset)) = create_asset(
-            Admin,
+            AuthenticatedUser::new(1, "tester".into()),
             Repository::from(db.clone()),
             Json(payload("Bitcoin", 10)),
         )
@@ -110,15 +114,18 @@ mod tests {
         insta::assert_json_snapshot!("create", asset);
 
         // list + snapshot
-        let Json(assets) = list_assets(Repository::from(db.clone()))
-            .await
-            .expect("lista");
+        let Json(assets) = list_assets(
+            AuthenticatedUser::new(1, "tester".into()),
+            Repository::from(db.clone()),
+        )
+        .await
+        .expect("lista");
         assert_eq!(assets.len(), 1);
         insta::assert_json_snapshot!("list", assets);
 
         // update existente + snapshot
         let Json(atualizado) = update_asset(
-            Admin,
+            AuthenticatedUser::new(1, "tester".into()),
             Repository::from(db.clone()),
             Path(asset.asset_id),
             Json(payload("Bitcoin Cash", 20)),
@@ -128,14 +135,18 @@ mod tests {
         insta::assert_json_snapshot!("update", atualizado);
 
         // find inexistente → 404
-        let err = find_asset(Repository::from(db.clone()), Path(999))
-            .await
-            .expect_err("deve falhar");
+        let err = find_asset(
+            AuthenticatedUser::new(1, "tester".into()),
+            Repository::from(db.clone()),
+            Path(999),
+        )
+        .await
+        .expect_err("deve falhar");
         assert!(matches!(err, AppError::NotFound));
 
         // update inexistente → 404
         let err = update_asset(
-            Admin,
+            AuthenticatedUser::new(1, "tester".into()),
             Repository::from(db.clone()),
             Path(999),
             Json(payload("X", 1)),
@@ -145,15 +156,23 @@ mod tests {
         assert!(matches!(err, AppError::NotFound));
 
         // delete existente → 204
-        let status = delete_asset(Admin, Repository::from(db.clone()), Path(asset.asset_id))
-            .await
-            .expect("deleta");
+        let status = delete_asset(
+            AuthenticatedUser::new(1, "tester".into()),
+            Repository::from(db.clone()),
+            Path(asset.asset_id),
+        )
+        .await
+        .expect("deleta");
         assert_eq!(status, StatusCode::NO_CONTENT);
 
         // delete inexistente → 404
-        let err = delete_asset(Admin, Repository::from(db), Path(asset.asset_id))
-            .await
-            .expect_err("deve falhar");
+        let err = delete_asset(
+            AuthenticatedUser::new(1, "tester".into()),
+            Repository::from(db),
+            Path(asset.asset_id),
+        )
+        .await
+        .expect_err("deve falhar");
         assert!(matches!(err, AppError::NotFound));
     }
 }
